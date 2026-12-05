@@ -12,6 +12,7 @@ class StartupForm(ttk.Frame):
         self.root = root
         # config là kết quả gửi về run_gui(). Các StringVar trung gian liên kết với ô nhập.
         self.config = None
+        # Đổi giá trị StringVar sẽ đổi nội dung Entry gắn với nó. Đọc bằng .get().
         self.name = tk.StringVar(master=root)
         self.port = tk.StringVar(master=root, value=str(StartupConfig.port))
         self.bcast = tk.StringVar(master=root, value=StartupConfig.bcast)
@@ -40,6 +41,7 @@ class StartupForm(ttk.Frame):
         self.advanced = ttk.Frame(self, padding=(12, 4))
         self.advanced.columnconfigure(0, weight=1)
         self.advanced.grid(row=7, column=0, sticky="ew")
+        # bcast là địa chỉ đích của gói UDP. downloads là thư mục lưu tệp sau khi nhận đủ.
         self._add_entry(self.advanced, 0, "Địa chỉ quảng bá UDP", self.bcast)
         self._add_entry(self.advanced, 2, "Thư mục lưu tệp nhận", self.downloads)
         ttk.Button(self.advanced, text="Chọn…", command=self._browse).grid(
@@ -59,6 +61,7 @@ class StartupForm(ttk.Frame):
     def _add_entry(self, parent, row, label, variable):
         ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w")
         entry = ttk.Entry(parent, textvariable=variable)
+        # ttk.Entry giữ nội dung qua variable truyền vào. Hàm trả Entry để caller có thể focus.
         entry.grid(row=row + 1, column=0, sticky="ew", pady=(3, 8))
         entry.bind("<Return>", self._submit)
         return entry
@@ -84,12 +87,14 @@ class StartupForm(ttk.Frame):
     # Kiểm tra tên và cổng riêng để đưa con trỏ về đúng trường bị lỗi.
     def _submit(self, event=None):
         try:
+            # parse_name() dùng lại quy tắc của CLI, gồm trim và giới hạn 1–60 ký tự.
             name = parse_name(self.name.get())
         except ValueError as exc:
             self.show_error(str(exc))
             self.name_entry.focus_set()
             return
         try:
+            # Nếu xóa trống ô cổng thì dùng cổng mặc định 0, sau đó đưa qua cùng parser.
             port = parse_port(self.port.get() or StartupConfig.port)
         except ValueError as exc:
             self.show_error(str(exc))
@@ -102,6 +107,7 @@ class StartupForm(ttk.Frame):
             self.bcast.get() or StartupConfig.bcast,
             self.downloads.get() or StartupConfig.downloads,
         )
+        # quit() làm mainloop trả quyền điều khiển cho run_gui(). root vẫn được dùng cho cửa sổ chính.
         self.root.quit()
 
     # None báo hủy cho bên gọi. root sẽ được dọn trong run_gui().

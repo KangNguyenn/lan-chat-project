@@ -1,4 +1,7 @@
 """Start LAN Chat in GUI mode by default, or CLI mode with --nogui."""
+# Đọc theo một lượt chạy thử. Giả sử A chạy GUI và B chạy CLI trên cùng LAN.
+# Bắt đầu từ main() → run_gui() hoặc Console.run() → LanChatApp.start().
+# Sau khi app mở, theo tiếp một tác vụ qua discovery.py, connections.py hoặc transfer.py.
 import argparse
 import sys
 
@@ -39,6 +42,7 @@ def run_gui(config):
     try:
         from lanchat.gui.controller import ChatController
         from lanchat.gui.window import LanChatWindow
+# Biến controller ban đầu là None vì người dùng có thể hủy trước khi backend được tạo.
 
         # Có cấu hình từ tham số thì mở thẳng cửa sổ chat sau khi backend khởi động.
         form = None
@@ -52,11 +56,13 @@ def run_gui(config):
             if form is not None:
                 # Form gọi root.quit() để thoát lần mainloop này và giữ lại cửa sổ gốc.
                 root.mainloop()
+                # Lần mainloop đầu xử lý các thao tác trên form. StartupForm._submit() ghi kết quả vào form.config.
                 config = form.config
                 # Bấm Hủy hoặc đóng form để lại config bằng None.
                 if config is None:
                     return
 
+            # ChatController tạo LanChatApp với hàng đợi dành cho GUI; việc mở socket xảy ra ở start().
             controller = ChatController(config.name, config.port, config.bcast, config.downloads)
             try:
                 controller.start()
@@ -66,6 +72,7 @@ def run_gui(config):
                     raise
                 controller.stop()
                 controller = None
+                # Giữ nguyên form và giá trị người dùng đã nhập để họ có thể đổi cổng rồi thử lại.
                 form.show_error("Không thể khởi động. Hãy kiểm tra cổng TCP và thử lại. "
                                 f"({exc})")
             else:
@@ -75,6 +82,7 @@ def run_gui(config):
         if form is not None:
             form.destroy()
         LanChatWindow(root, controller)
+        # Từ đây, gửi tin, chọn peer và cập nhật giao diện đều do callback Tk xử lý.
         root.mainloop()
     # Dọn backend và root cả khi người dùng đóng cửa sổ lẫn khi khởi động lỗi.
     finally:
@@ -106,6 +114,7 @@ def main(argv=None):
     flags.add_argument("--downloads", metavar="THƯ_MỤC",
                        help=f"Thư mục lưu tệp nhận (mặc định {StartupConfig.downloads}).")
     flags.add_argument("--nogui", action="store_true", help="Sử dụng giao diện dòng lệnh.")
+    # vars() biến kết quả argparse thành dict. Sau khi pop nogui, dict chỉ còn các trường cấu hình.
     options = vars(parser.parse_args(argv))
     # --nogui chỉ chọn giao diện. Tách cờ này trước khi kiểm tra có cấu hình hay chưa.
     nogui = options.pop("nogui", False)
@@ -113,6 +122,8 @@ def main(argv=None):
     config = None
     # Nếu người dùng truyền cổng, broadcast hoặc thư mục, họ phải truyền kèm tên.
     if options:
+        # python main.py --name A dùng tên A và lấy mặc định cho cổng, broadcast và thư mục.
+        # python main.py --nogui vẫn để config=None nên sẽ hỏi các trường trong terminal.
         if "name" not in options:
             parser.error("Cần --name khi truyền tùy chọn cấu hình.")
         try:
@@ -130,6 +141,7 @@ def main(argv=None):
                 run_gui(config)
                 return
             except GuiUnavailable as exc:
+                # isatty() kiểm tra stdin có gắn với terminal để người dùng tương tác hay không.
                 if not sys.stdin.isatty():
                     parser.exit(1, f"[!] Không thể mở GUI ({exc}) và không có terminal tương tác để chạy CLI.\n")
                 print(f"[!] Không thể mở GUI ({exc}). Đang chuyển sang chế độ dòng lệnh.", file=sys.stderr)
@@ -143,6 +155,7 @@ def main(argv=None):
             except (EOFError, KeyboardInterrupt):
                 print("\nĐã hủy khởi động.", file=sys.stderr)
                 return
+        # CLI dùng cùng bộ giá trị cấu hình với GUI; khác nhau ở đối tượng tiếp nhận thao tác.
         Console(config.name, config.port, config.bcast, config.downloads).run()
     except (OSError, ValueError, RuntimeError) as exc:
         parser.exit(1, f"[!] Không thể khởi động: {exc}\n")

@@ -11,14 +11,17 @@ PROJECT_DOWNLOADS = str(Path(__file__).resolve().parent.parent / "downloads")
 @dataclass(frozen=True)
 class StartupConfig:
     name: str
+    # Port 0 là giá trị yêu cầu bind tự cấp cổng. Khi quảng bá, dùng cổng thật lấy từ socket.
     port: int = 0
     bcast: str = "255.255.255.255"
+    # Trường downloads là nơi ghi tệp nhận. Người dùng có thể cung cấp đường dẫn riêng khi mở app.
     downloads: str = PROJECT_DOWNLOADS
 
 
 # Bỏ khoảng trắng ở hai đầu rồi kiểm tra tên theo số ký tự.
 def parse_name(value):
     name = value.strip()
+    # len(name) đếm ký tự Python. Kích thước dữ liệu khi gửi UTF-8 được kiểm tra ở lớp giao thức.
     if not 1 <= len(name) <= 60:
         raise ValueError("Tên hiển thị phải có từ 1 đến 60 ký tự.")
     return name
