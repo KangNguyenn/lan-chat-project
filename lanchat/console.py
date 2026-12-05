@@ -8,6 +8,7 @@ from .protocol import ProtocolError
 from .startup import StartupConfig, parse_name, parse_port
 
 
+# Hỏi lại riêng trường đang sai cho đến khi parser chấp nhận.
 def _prompt_value(label, parse, default=""):
     while True:
         value = input(label)
@@ -17,6 +18,7 @@ def _prompt_value(label, parse, default=""):
             print(f"[!] {exc}")
 
 
+# Enter chọn giá trị mặc định ở những trường đã có mặc định.
 def prompt_startup_config():
     print("LAN Chat — Cấu hình khởi động")
     name = _prompt_value("Tên hiển thị: ", parse_name)
@@ -28,12 +30,14 @@ def prompt_startup_config():
 
 class Console:
     def __init__(self, name, port, broadcast, downloads):
+        # Worker mạng chỉ đưa thông báo vào hàng đợi. Thread in lo phần hiển thị.
         self.events = queue.Queue()
         self.finished = threading.Event()
         self.app = LanChatApp(name, port, broadcast, notify=self.events.put,
                               downloads=downloads)
         self.printer = None
 
+    # In đến khi nhận tín hiệu kết thúc và hàng đợi đã rỗng.
     def _print_events(self):
         while not self.finished.is_set() or not self.events.empty():
             try:
@@ -41,21 +45,25 @@ class Console:
             except queue.Empty:
                 pass
 
+    # Có thể chọn theo số trong danh sách hiện tại hoặc tên khớp chính xác.
     def _find_peer(self, target):
         peers = self.app.peers.list()
         if target.isdecimal():
             index = int(target) - 1
             return peers[index] if 0 <= index < len(peers) else None
+        # Nếu trùng tên, yêu cầu người dùng chọn bằng số để phân biệt.
         found = [peer for peer in peers if peer.name == target]
         if len(found) > 1:
             raise ValueError("Có nhiều người dùng trùng tên. Hãy dùng /list rồi chọn theo số thứ tự.")
         return found[0] if found else None
 
     def _process(self, line):
+        # Dòng không mở đầu bằng / được xử lý như tin nhắn thường.
         if not line.startswith("/"):
             if line.strip():
                 self.app.send_text(line)
             return True
+        # Chỉ tách ở dấu cách đầu tiên để tham số có thể chứa tên hoặc đường dẫn có khoảng trắng.
         cmd, _, param = line.partition(" ")
         cmd, param = cmd.lower(), param.strip()
         if cmd == "/help":
@@ -70,23 +78,28 @@ class Console:
                 "  /help                   Xem các lệnh.\n"
                 "  /quit                   Thoát ứng dụng."
             )
+        # Dùng cùng danh sách và thứ tự mà _find_peer() dùng để tra số.
         elif cmd == "/list":
             peers = self.app.peers.list()
             if not peers:
                 self.events.put("[*] Chưa có người dùng nào trực tuyến.")
             for i, peer in enumerate(peers, 1):
                 self.events.put(f"{i}. {peer.name} ({peer.ip}:{peer.port}) - {PRESENCE_LABELS[peer.status]}")
+        # /chat chuyển peer tìm được cho backend để mở TCP và đánh dấu chat hiện tại.
         elif cmd == "/chat":
             peer = self._find_peer(param) if param else None
             if not peer:
                 raise ValueError("Không tìm thấy người dùng. Dùng /list để xem danh sách.")
             self.app.select_chat(peer)
+        # /send chuyển đường dẫn sang backend. Worker truyền tệp sẽ gửi dữ liệu ở nền.
         elif cmd == "/send":
             if not param:
                 raise ValueError("Cú pháp: /send <tệp>")
             self.app.send_file(param.strip('"').strip("'"))
+        # /status đổi giá trị mà discovery sẽ quảng bá ở các lượt gửi sau.
         elif cmd == "/status":
             self.app.set_status(param)
+        # /leave bỏ chat đang chọn và đóng riêng socket chat của peer đó.
         elif cmd == "/leave":
             peer_id = self.app.chats.leave()
             if peer_id:
@@ -94,6 +107,7 @@ class Console:
                 self.events.put("[*] Đã rời cuộc trò chuyện.")
             else:
                 self.events.put("[*] Bạn chưa mở cuộc trò chuyện nào.")
+        # False trả về vòng lặp bên ngoài để thoát toàn ứng dụng.
         elif cmd == "/quit":
             return False
         else:
@@ -101,6 +115,7 @@ class Console:
         return True
 
     def run(self):
+        # Chỉ cần prompt_toolkit khi chạy CLI.
         try:
             from prompt_toolkit import PromptSession
             from prompt_toolkit.patch_stdout import patch_stdout
@@ -109,10 +124,12 @@ class Console:
         self.printer = threading.Thread(target=self._print_events, daemon=True)
         self.printer.start()
         try:
+            # patch_stdout giúp in thông báo từ thread khác mà vẫn giữ dòng người dùng đang nhập.
             with patch_stdout():
                 self.app.start()
                 self.events.put("[*] Gõ /help để xem các lệnh.")
                 session = PromptSession(erase_when_done=True)
+                # Đây là vòng nhập lệnh. Lỗi một thao tác được in ra rồi quay lại prompt.
                 while True:
                     try:
                         line = session.prompt("> ")
@@ -123,6 +140,7 @@ class Console:
                             break
                     except (ValueError, OSError, EOFError, ProtocolError) as exc:
                         self.events.put(f"[!] {exc}")
+        # Dừng backend trước để hạn chế thông báo mới, sau đó cho thread in xả hàng đợi.
         finally:
             self.app.stop()
             self.finished.set()

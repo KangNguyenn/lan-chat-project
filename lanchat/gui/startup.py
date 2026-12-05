@@ -5,10 +5,12 @@ from tkinter import filedialog, ttk
 from ..startup import StartupConfig, parse_name, parse_port
 
 
+# Form thu cấu hình trước khi mở listener và cửa sổ chat.
 class StartupForm(ttk.Frame):
     def __init__(self, root):
         super().__init__(root, padding=24)
         self.root = root
+        # config là kết quả gửi về run_gui(). Các StringVar trung gian liên kết với ô nhập.
         self.config = None
         self.name = tk.StringVar(master=root)
         self.port = tk.StringVar(master=root, value=str(StartupConfig.port))
@@ -16,6 +18,7 @@ class StartupForm(ttk.Frame):
         self.downloads = tk.StringVar(master=root, value=StartupConfig.downloads)
         self.error = tk.StringVar(master=root)
 
+        # Đóng form hoặc nhấn Escape đều gọi quy trình hủy như nhau.
         root.title("LAN Chat")
         root.minsize(480, 1)
         root.protocol("WM_DELETE_WINDOW", self.cancel)
@@ -23,6 +26,7 @@ class StartupForm(ttk.Frame):
         self.pack(fill="both", expand=True)
         self.columnconfigure(0, weight=1)
 
+        # Tên và cổng TCP là các trường cơ bản. Giá trị 0 để hệ điều hành cấp cổng.
         ttk.Label(self, text="Khởi động LAN Chat", font=("TkDefaultFont", 18, "bold")).grid(
             row=0, column=0, sticky="w", pady=(0, 16))
         self.name_entry = self._add_entry(self, 1, "Tên hiển thị", self.name)
@@ -30,6 +34,7 @@ class StartupForm(ttk.Frame):
         ttk.Label(self, text="Nhập 0 để tự động chọn cổng.").grid(
             row=5, column=0, sticky="w")
 
+        # Hai thiết lập nâng cao được dựng sẵn và ẩn khi form mới mở.
         self.advanced_button = ttk.Button(self, text="▸ Cài đặt nâng cao", command=self._toggle_advanced)
         self.advanced_button.grid(row=6, column=0, sticky="w", pady=(16, 8))
         self.advanced = ttk.Frame(self, padding=(12, 4))
@@ -41,6 +46,7 @@ class StartupForm(ttk.Frame):
             row=3, column=1, sticky="ew", padx=(8, 0), pady=(3, 8))
         self.advanced.grid_remove()
 
+        # Một vùng hiển thị lỗi dùng cho cả lỗi nhập tại form và lỗi mở mạng từ run_gui().
         ttk.Label(self, textvariable=self.error, foreground="#b3261e", wraplength=420).grid(
             row=8, column=0, sticky="w")
         actions = ttk.Frame(self)
@@ -49,6 +55,7 @@ class StartupForm(ttk.Frame):
         ttk.Button(actions, text="Bắt đầu", command=self._submit).pack(side="left", padx=(8, 0))
         self.name_entry.focus_set()
 
+    # Tạo cặp nhãn và ô nhập. Nhấn Enter gọi cùng hàm xử lý với nút Bắt đầu.
     def _add_entry(self, parent, row, label, variable):
         ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w")
         entry = ttk.Entry(parent, textvariable=variable)
@@ -56,6 +63,7 @@ class StartupForm(ttk.Frame):
         entry.bind("<Return>", self._submit)
         return entry
 
+    # grid_remove() giữ thông tin bố cục để có thể hiện lại phần nâng cao.
     def _toggle_advanced(self):
         if self.advanced.winfo_manager():
             self.advanced.grid_remove()
@@ -64,6 +72,7 @@ class StartupForm(ttk.Frame):
             self.advanced.grid()
             self.advanced_button.configure(text="▾ Cài đặt nâng cao")
 
+    # Hộp thoại chọn thư mục chỉ cập nhật giá trị khi người dùng thực sự chọn.
     def _browse(self):
         directory = filedialog.askdirectory(parent=self.root, title="Chọn thư mục lưu tệp nhận")
         if directory:
@@ -72,6 +81,7 @@ class StartupForm(ttk.Frame):
     def show_error(self, message):
         self.error.set(message)
 
+    # Kiểm tra tên và cổng riêng để đưa con trỏ về đúng trường bị lỗi.
     def _submit(self, event=None):
         try:
             name = parse_name(self.name.get())
@@ -86,6 +96,7 @@ class StartupForm(ttk.Frame):
             self.port_entry.focus_set()
             return
 
+        # Đóng gói kết quả, rồi thoát vòng Tk của form để run_gui() thử khởi động mạng.
         self.config = StartupConfig(
             name, port,
             self.bcast.get() or StartupConfig.bcast,
@@ -93,10 +104,12 @@ class StartupForm(ttk.Frame):
         )
         self.root.quit()
 
+    # None báo hủy cho bên gọi. root sẽ được dọn trong run_gui().
     def cancel(self, event=None):
         self.config = None
         self.root.quit()
 
+    # Gỡ phím tắt của form trước khi chuyển root sang cửa sổ chat.
     def destroy(self):
         self.root.unbind("<Escape>")
         super().destroy()

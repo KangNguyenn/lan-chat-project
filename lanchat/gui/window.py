@@ -14,27 +14,33 @@ ACTION_ERRORS = {
 }
 
 
+# Cửa sổ xử lý thao tác và cập nhật widget. Controller phụ trách gọi các thao tác mạng.
 class LanChatWindow:
     def __init__(self, root, controller):
         self.root = root
         self.controller = controller
         self.app = controller.app
+        # selected_id là hàng đang xem. known_peers giữ cả các hàng đã ngoại tuyến.
         self.selected_id = None
         self.known_peers = {}
+        # Mỗi peer có một ô trạng thái truyền tệp để hiển thị khi chọn hàng đó.
         self.transfers = {}
         self.closed = False
         self.stop_thread = None
 
+        # Gắn callback đóng cửa sổ để dừng backend trước khi hủy root.
         root.title(f"LAN Chat — {self.app.name}")
         root.geometry("880x570")
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.rowconfigure(0, weight=1)
         root.columnconfigure(0, weight=1)
 
+        # Bố cục ngoài dành hàng giữa co giãn cho danh sách peer và khung chat.
         outer = ttk.Frame(root, padding=(12, 8))
         outer.grid(row=0, column=0, sticky="nsew")
         outer.rowconfigure(1, weight=1)
         outer.columnconfigure(0, weight=1)
+        # Phần đầu hiện tên của mình và nút chuyển online/away.
         heading = ttk.Frame(outer)
         heading.grid(row=0, column=0, sticky="ew", pady=(0, 6))
         ttk.Label(heading, text="LAN Chat", font=("TkDefaultFont", 16, "bold")).pack(side="left")
@@ -44,6 +50,7 @@ class LanChatWindow:
         self.presence_button.pack(side="right")
         ttk.Label(heading, text=self.app.name).pack(side="right", padx=(8, 8))
 
+        # Chia cửa sổ thành hai khung có thể kéo vạch phân cách.
         split = ttk.Panedwindow(outer, orient="horizontal")
         split.grid(row=1, column=0, sticky="nsew")
         sidebar = ttk.Frame(split, padding=(0, 2, 6, 0))
@@ -55,6 +62,7 @@ class LanChatWindow:
         chat.rowconfigure(2, weight=1)
         chat.columnconfigure(0, weight=1)
 
+        # Treeview dùng UUID làm ID hàng để tách những peer có cùng tên.
         ttk.Label(sidebar, text="Người dùng", font=("TkDefaultFont", 11, "bold")).grid(
             row=0, column=0, sticky="w", pady=(0, 4))
         peer_style = ttk.Style(root)
@@ -67,12 +75,14 @@ class LanChatWindow:
         self.peer_list.heading("status", text="Trạng thái")
         self.peer_list.heading("unread", text="Tin mới")
         self.peer_list.column("#0", minwidth=90, width=125)
+        # Tính độ rộng cột từ font thực tế để tên trạng thái vừa cả khi cỡ chữ khác nhau.
         header_font = font.nametofont("TkHeadingFont", root=root)
         status_width = max(map(header_font.measure, ("Trạng thái", *PRESENCE_LABELS.values()))) + 16
         unread_width = header_font.measure("Tin mới") + 16
         self.peer_list.column("status", minwidth=status_width, width=status_width, stretch=False)
         self.peer_list.column("unread", minwidth=unread_width, width=unread_width,
                               stretch=False, anchor="center")
+        # Peer offline dùng chữ xám, vẫn có thể chọn để đọc lịch sử.
         self.peer_list.tag_configure("offline", foreground="#888888")
         self.peer_list.grid(row=1, column=0, sticky="nsew")
         peer_scroll = ttk.Scrollbar(sidebar, orient="vertical", command=self.peer_list.yview)
@@ -80,6 +90,7 @@ class LanChatWindow:
         self.peer_list.configure(yscrollcommand=peer_scroll.set)
         self.peer_list.bind("<<TreeviewSelect>>", self._select_peer)
 
+        # Tiêu đề và địa chỉ tự cập nhật nhờ StringVar gắn với nhãn.
         self.peer_title = tk.StringVar(value="Chọn người dùng để bắt đầu trò chuyện")
         self.peer_address = tk.StringVar(value="")
         ttk.Label(chat, textvariable=self.peer_title,
@@ -87,6 +98,7 @@ class LanChatWindow:
         ttk.Label(chat, textvariable=self.peer_address).grid(
             row=1, column=0, sticky="ew", pady=(0, 4))
 
+        # Ô lịch sử có cuộn và tag riêng để tin gửi đi và tin đến hiển thị khác nhau.
         transcript = ttk.Frame(chat)
         transcript.grid(row=2, column=0, sticky="nsew")
         transcript.rowconfigure(0, weight=1)
@@ -102,6 +114,7 @@ class LanChatWindow:
         scroll.grid(row=0, column=1, sticky="ns")
         self.messages.configure(yscrollcommand=scroll.set)
 
+        # Thanh tiến độ hiện trạng thái truyền tệp lưu cho peer đang chọn.
         transfer = ttk.Frame(chat)
         transfer.grid(row=3, column=0, sticky="ew", pady=(4, 2))
         transfer.columnconfigure(0, weight=1)
@@ -110,6 +123,7 @@ class LanChatWindow:
         self.transfer_bar = ttk.Progressbar(transfer, maximum=100, length=120)
         self.transfer_bar.grid(row=0, column=1)
 
+        # Khóa nút và ô nhập lúc chưa có peer. Enter và nút Gửi gọi cùng hàm.
         controls = ttk.Frame(chat)
         controls.grid(row=4, column=0, sticky="ew", pady=(2, 0))
         controls.columnconfigure(1, weight=1)
@@ -126,28 +140,33 @@ class LanChatWindow:
         self.status_text = tk.StringVar(value=f"Đang tìm người dùng trong mạng nội bộ… (TCP {self.app.port})")
         ttk.Label(outer, textvariable=self.status_text).grid(
             row=2, column=0, sticky="ew", pady=(4, 0))
+        # Lấy kích thước widget sau khi Tk tính bố cục rồi đặt kích thước tối thiểu.
         root.update_idletasks()
         root.minsize(620, root.winfo_reqheight())
         self._tick()
 
+    # Chỉ đổi trạng thái tại máy này. Discovery sẽ báo giá trị mới ở lần phát UDP tiếp theo.
     def _toggle_presence(self):
         status = "away" if self.app.get_status() == "online" else "online"
         self.app.set_status(status)
         self.presence_button.configure(text=PRESENCE_LABELS[status])
         self.status_text.set(f"Trạng thái của bạn: {PRESENCE_LABELS[status]}")
 
+    # Lấy bản sao các peer còn hiện diện rồi bổ sung vào danh sách những peer từng gặp.
     def _sync_peers(self):
         peers = self.app.peers.list()
         online = {p.peer_id: p for p in peers}
         for peer in peers:
             self.known_peers[peer.peer_id] = (peer.name, peer.ip, peer.port, peer.status)
         unread = self.app.chats.unread_counts()
+        # Nếu peer đã biến mất khỏi PeerStore, giữ dữ liệu cũ để hiển thị hàng offline.
         for peer_id, (name, ip, port, status) in list(self.known_peers.items()):
             if peer_id not in online:
                 status = "offline"
                 self.known_peers[peer_id] = (name, ip, port, status)
             values = (PRESENCE_LABELS[status], unread.get(peer_id, 0) or "")
             tags = ("offline",) if status == "offline" else ()
+            # Sửa hàng đã có theo UUID hoặc tạo hàng mới cho phiên vừa phát hiện.
             if self.peer_list.exists(peer_id):
                 self.peer_list.item(peer_id, text=name, values=values, tags=tags)
             else:
@@ -155,6 +174,7 @@ class LanChatWindow:
                                       values=values, tags=tags)
         self._update_header()
 
+    # Đọc trạng thái của peer đang chọn để cập nhật tiêu đề và bật/tắt thao tác gửi.
     def _update_header(self):
         if self.selected_id is None:
             return
@@ -169,6 +189,7 @@ class LanChatWindow:
         self.send_button.configure(state="normal" if online else "disabled")
         self.attach_button.configure(state="normal" if online else "disabled")
 
+    # Chọn hàng theo UUID, gọi controller và dựng lại lịch sử cùng tiến độ của hàng đó.
     def _select_peer(self, _event=None):
         selection = self.peer_list.selection()
         if not selection:
@@ -181,11 +202,13 @@ class LanChatWindow:
         if self.known_peers[self.selected_id][3] != "offline":
             self.message_input.focus_set()
 
+    # Vẽ lại khung tin nhắn từ bản sao lịch sử. Chỉ tự cuộn nếu cần hoặc đang xem gần cuối.
     def _show_messages(self, scroll=False):
         if self.selected_id is None:
             return
         near_bottom = self.messages.yview()[1] > 0.96
         history = self.app.chats.snapshot(self.selected_id)
+        # Mở khóa ô lịch sử trong lúc cập nhật rồi khóa lại để người dùng không sửa nội dung.
         self.messages.configure(state="normal")
         self.messages.delete("1.0", "end")
         for name, message, direction in history:
@@ -195,6 +218,7 @@ class LanChatWindow:
         if scroll or near_bottom:
             self.messages.see("end")
 
+    # Nếu peer chưa có trạng thái truyền tệp, xóa nhãn và đưa tiến độ về 0.
     def _show_transfer(self):
         state = self.transfers.get(self.selected_id)
         if state is None:
@@ -204,16 +228,19 @@ class LanChatWindow:
         self.transfer_text.set(state["text"])
         self.transfer_bar.configure(value=state["percent"])
 
+    # Chỉ gửi nếu peer còn trong danh sách và nội dung có chữ.
     def _send(self, _event=None):
         if self.selected_id is None or self.app.peers.get(self.selected_id) is None:
             return "break"
         content = self.message_input.get()
         if not content.strip():
             return "break"
+        # Xóa ô nhập khi bấm gửi. Nếu thao tác lỗi, sự kiện action_error có thể phục hồi nội dung.
         self.message_input.delete(0, "end")
         self.controller.send_message(self.selected_id, content)
         return "break"
 
+    # Hộp thoại trả đường dẫn cho controller để khởi động truyền tệp ở nền.
     def _attach(self):
         if self.selected_id is None or self.app.peers.get(self.selected_id) is None:
             return
@@ -221,6 +248,7 @@ class LanChatWindow:
         if path:
             self.controller.send_file(self.selected_id, path)
 
+    # Tất cả thay đổi widget từ sự kiện backend đi qua hàm này trên luồng Tk.
     def _handle_event(self, event):
         kind = event["type"]
         if kind == "peer_status":
@@ -229,13 +257,16 @@ class LanChatWindow:
             self.status_text.set("Không thể gửi gói quảng bá UDP. Hãy kiểm tra địa chỉ quảng bá.")
         elif kind == "incoming_error":
             self.status_text.set(f"Không thể thiết lập kết nối TCP từ {event['ip']}.")
+        # Chỉ dựng lại nội dung nếu tin liên quan đến peer đang xem.
         elif kind in ("message_received", "message_sent"):
             if kind == "message_received" and event["unread"]:
                 self.status_text.set(f"{event['name']} có {event['unread']} tin nhắn chưa đọc.")
+            # Nếu tin đến đúng cửa sổ đang xem, cập nhật trạng thái đã đọc của cuộc chat đó.
             if kind == "message_received" and event["peer_id"] == self.selected_id:
                 self.app.chats.select(self.selected_id)
             if event["peer_id"] == self.selected_id:
                 self._show_messages()
+        # Gom trạng thái bắt đầu, tiến độ, hoàn thành và lỗi vào cùng bản ghi hiển thị theo peer.
         elif kind in ("transfer_started", "transfer_progress", "transfer_completed", "transfer_failed"):
             peer_id = event["peer_id"]
             previous = self.transfers.get(peer_id, {"percent": 0})
@@ -249,6 +280,7 @@ class LanChatWindow:
                 percentage = event["percent"]
                 text = f"{direction} {name}: {percentage}%"
                 active = True
+            # Hoàn thành đặt tiến độ 100%. Lỗi giữ mức đã chạy tới trước khi báo thất bại.
             elif kind == "transfer_completed":
                 percentage = 100
                 text = f"{direction} {name}: hoàn tất"
@@ -259,10 +291,12 @@ class LanChatWindow:
                 text = f"{direction} {name}: thất bại"
                 self.status_text.set(text)
                 active = False
+            # Cache tiến độ của peer, kể cả khi người dùng tạm chuyển sang hàng khác.
             self.transfers[peer_id] = {"percent": percentage, "text": text,
                                         "active": active}
             if peer_id == self.selected_id:
                 self._show_transfer()
+        # Chỉ trả lại tin lỗi nếu người dùng vẫn ở đúng chat và chưa gõ nội dung khác.
         elif kind == "action_error":
             self.status_text.set(ACTION_ERRORS[event["action"]])
             if event.get("action") == "send message":
@@ -272,6 +306,7 @@ class LanChatWindow:
         elif kind == "connection_closed":
             self.status_text.set("Đã đóng kết nối trò chuyện.")
 
+    # Mỗi lượt lấy tối đa 200 sự kiện mà không chờ, để Tk còn xử lý thao tác người dùng.
     def _tick(self):
         if self.closed:
             return
@@ -282,10 +317,12 @@ class LanChatWindow:
                 except queue.Empty:
                     break
                 self._handle_event(event)
+        # Đồng bộ sidebar rồi đặt lịch gọi lại sau 150 ms. Tk điều khiển nhịp lặp này.
         finally:
             self._sync_peers()
             self.root.after(150, self._tick)
 
+    # Hỏi xác nhận nếu giao diện đang hiển thị lượt truyền tệp còn hoạt động.
     def close(self):
         if self.closed:
             return
@@ -294,6 +331,7 @@ class LanChatWindow:
                                        "Đang truyền tệp. Bạn có muốn hủy và thoát không?",
                                        parent=self.root):
                 return
+        # Sau khi chấp nhận thoát, khóa điều khiển và dừng backend trên thread nền.
         self.closed = True
         self.presence_button.state(["disabled"])
         self.message_input.configure(state="disabled")
@@ -304,6 +342,7 @@ class LanChatWindow:
         self.stop_thread.start()
         self._wait_for_shutdown()
 
+    # Hẹn kiểm tra lại thay vì join trên luồng GUI. Backend dừng xong mới hủy root.
     def _wait_for_shutdown(self):
         if self.stop_thread.is_alive():
             self.root.after(100, self._wait_for_shutdown)

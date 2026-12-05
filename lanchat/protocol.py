@@ -2,6 +2,7 @@
 import json
 import struct
 
+# Giới hạn kích thước phần JSON. Header độ dài 4 byte nằm ngoài giới hạn này.
 MAX_FRAME = 256 * 1024
 
 
@@ -9,25 +10,32 @@ class ProtocolError(Exception):
     pass
 
 
+# TCP đưa cho ứng dụng một luồng byte. Một lần recv() có thể trả ít hơn số byte được yêu cầu.
 def recv_exact(sock, count):
     if count < 0:
         raise ProtocolError("Độ dài dữ liệu không được âm.")
     data = bytearray()
+    # Đọc đúng phần còn thiếu để byte của khung tiếp theo vẫn nằm trong buffer socket.
     while len(data) < count:
         part = sock.recv(min(65536, count - len(data)))
+        # recv() trả bytes rỗng khi phía kia đóng và không còn dữ liệu để đọc.
         if not part:
             raise EOFError("Kết nối đã đóng trước khi nhận đủ dữ liệu.")
         data.extend(part)
     return bytes(data)
 
 
+# Mỗi khung gồm 4 byte độ dài big-endian, sau đó là đúng số byte JSON UTF-8 tương ứng.
 def send_frame(sock, value, lock=None):
     if not isinstance(value, dict) or not isinstance(value.get("type"), str):
         raise ProtocolError("Khung dữ liệu phải là một đối tượng có trường type.")
+    # Tính độ dài sau khi mã hóa vì số byte UTF-8 có thể lớn hơn số ký tự.
     raw = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     if not 0 < len(raw) <= MAX_FRAME:
         raise ProtocolError("Khung dữ liệu vượt quá kích thước tối đa.")
+    # !I là số nguyên không dấu 4 byte theo thứ tự byte mạng.
     packet = struct.pack("!I", len(raw)) + raw
+    # sendall() lo gửi toàn bộ khung hoặc báo lỗi. Socket chat truyền lock để tuần tự hóa các lượt gửi.
     if lock is None:
         sock.sendall(packet)
     else:
@@ -35,6 +43,7 @@ def send_frame(sock, value, lock=None):
             sock.sendall(packet)
 
 
+# Đọc header trước và kiểm tra độ dài, rồi mới thu đủ phần thân.
 def recv_frame(sock):
     try:
         header = recv_exact(sock, 4)
@@ -43,6 +52,7 @@ def recv_frame(sock):
     length = struct.unpack("!I", header)[0]
     if not 0 < length <= MAX_FRAME:
         raise ProtocolError("Độ dài khung dữ liệu không hợp lệ.")
+    # Giải mã UTF-8, đọc JSON và yêu cầu dữ liệu có trường type dạng chữ.
     try:
         value = json.loads(recv_exact(sock, length).decode("utf-8"))
     except (ValueError, UnicodeError) as exc:

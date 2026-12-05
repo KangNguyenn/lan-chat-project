@@ -3,9 +3,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+# Tính đường dẫn mặc định theo vị trí mã nguồn để ít phụ thuộc thư mục chạy lệnh.
 PROJECT_DOWNLOADS = str(Path(__file__).resolve().parent.parent / "downloads")
 
 
+# Gói các thiết lập khởi động vào một đối tượng bất biến dùng chung.
 @dataclass(frozen=True)
 class StartupConfig:
     name: str
@@ -14,6 +16,7 @@ class StartupConfig:
     downloads: str = PROJECT_DOWNLOADS
 
 
+# Bỏ khoảng trắng ở hai đầu rồi kiểm tra tên theo số ký tự.
 def parse_name(value):
     name = value.strip()
     if not 1 <= len(name) <= 60:
@@ -21,6 +24,7 @@ def parse_name(value):
     return name
 
 
+# Chuyển cổng thành số nguyên. Giá trị 0 yêu cầu hệ điều hành tự chọn cổng.
 def parse_port(value):
     try:
         port = int(value)

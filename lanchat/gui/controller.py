@@ -7,8 +7,10 @@ from ..app import LanChatApp
 from ..protocol import ProtocolError
 
 
+# Controller chuyển thao tác GUI xuống backend và nhận sự kiện phản hồi qua hàng đợi.
 class ChatController:
     def __init__(self, name, port, broadcast, downloads):
+        # Worker backend đưa dict sự kiện vào queue. Cửa sổ tự lấy ra trên luồng Tk.
         self.events = queue.Queue()
         self.app = LanChatApp(name, port, broadcast, notify=logging.getLogger(__name__).debug,
                               downloads=downloads, event_sink=self.events.put)
@@ -19,10 +21,12 @@ class ChatController:
     def start(self):
         self.app.start()
 
+    # Chạy thao tác có thể chờ socket hoặc đĩa trên worker, để Tk tiếp tục nhận thao tác.
     def _background(self, action, func, *args, **extra):
         if self.closing.is_set():
             return
 
+        # Lỗi thao tác được đưa vào queue cùng thông tin cần cho GUI hiển thị hoặc phục hồi ô nhập.
         def task():
             try:
                 func(*args)
@@ -31,6 +35,7 @@ class ChatController:
                 if not self.closing.is_set():
                     self.events.put({"type": "action_error", "action": action,
                                      "error": str(exc), **extra})
+            # Worker tự bỏ tên khỏi danh sách theo dõi khi xong.
             finally:
                 with self.workers_lock:
                     self.workers.discard(threading.current_thread())
@@ -40,19 +45,23 @@ class ChatController:
             self.workers.add(thread)
         thread.start()
 
+    # Chọn lịch sử chat ngay. Nếu peer còn trong danh sách, thử kết nối TCP ở nền.
     def select(self, peer_id):
         self.app.chats.select(peer_id)
         peer = self.app.peers.get(peer_id)
         if peer is not None:
             self._background("connect", self.app.connections.connect, peer)
 
+    # Truyền kèm peer và nội dung để cửa sổ biết nên phục hồi tin nháp nào nếu gửi lỗi.
     def send_message(self, peer_id, message):
         self._background("send message", self.app.send_text_to, peer_id, message,
                          peer_id=peer_id, message=message)
 
+    # Lệnh gửi tệp ở đây gọi backend. TransferManager tự tạo worker truyền dữ liệu.
     def send_file(self, peer_id, path):
         self._background("send file", self.app.send_file_to, peer_id, path)
 
+    # Ngừng nhận tác vụ mới, dừng backend rồi chờ các tác vụ đã khởi chạy trong thời gian giới hạn.
     def stop(self):
         if self.closing.is_set():
             return
